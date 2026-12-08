@@ -1066,7 +1066,7 @@ var init_tools = __esm({
       properties: {
         action: { type: "string", enum: COMMENTS_ACTIONS, description: "What to do: read, reply, resolve, reopen or wait." },
         url: { type: "string", description: "The artifact (open-artifacts://artifact/<id>). wait: optional." },
-        thread_id: { type: "string", description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), or a unique prefix of at least three characters.' },
+        thread_id: { type: "string", description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), a unique prefix of at least three characters, or a Request ID ("ask_\u2026") for reply.' },
         text: { type: "string", description: "reply: the answer." },
         resolve: { type: "boolean", description: "reply: resolve the thread too." },
         all: { type: "boolean", description: "read: resolved threads too." },
@@ -1096,7 +1096,7 @@ var init_tools = __esm({
         "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
       ].join("\n"),
       ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
-      ArtifactComments: `Comments the person leaves on their artifact's page, kept in the artifact's own folder on this computer (no outside service). read lists the threads; reply answers one (thread_id is after ";thread=" in the message), with resolve: true when it is done; resolve and reopen change a thread's state. A thread sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
+      ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads; reply answers one (thread_id is after ";thread=" in the message, or a Request ID "ask_\u2026" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
     };
     TOOL_ANNOTATIONS = {
       Artifact: { title: "Artifact", openWorldHint: false },
@@ -1293,12 +1293,38 @@ var init_settings = __esm({
   }
 });
 
+// packages/protocol/src/mcp-modern.ts
+var init_mcp_modern = __esm({
+  "packages/protocol/src/mcp-modern.ts"() {
+    "use strict";
+  }
+});
+
+// packages/protocol/src/mcp-events.ts
+var utf83;
+var init_mcp_events = __esm({
+  "packages/protocol/src/mcp-events.ts"() {
+    "use strict";
+    init_mcp_modern();
+    utf83 = new TextEncoder();
+  }
+});
+
 // packages/protocol/src/mcp.ts
 var init_mcp = __esm({
   "packages/protocol/src/mcp.ts"() {
     "use strict";
     init_harness();
     init_legacy_wire();
+    init_mcp_events();
+    init_mcp_modern();
+  }
+});
+
+// packages/protocol/src/mcp-feedback.ts
+var init_mcp_feedback = __esm({
+  "packages/protocol/src/mcp-feedback.ts"() {
+    "use strict";
   }
 });
 
@@ -1666,6 +1692,9 @@ var init_src = __esm({
     init_skill();
     init_settings();
     init_mcp();
+    init_mcp_modern();
+    init_mcp_events();
+    init_mcp_feedback();
     init_network();
     init_title_from();
     init_page_capabilities();
@@ -28444,13 +28473,13 @@ function blockFromDisk(block) {
   if (block.suggest) out.suggest = { ...block.suggest };
   return out;
 }
-var utf83, sha256Of, MARK_ORDER2, TEXT_COLORS, textColorOf, SUGGEST_ID, sameProposal, isAtom, TEXT_TYPES, CONTAINER_TYPES, isText, isContainer, BLOCKS, WORDS, wordsOf, follows, escapeAttr, escapeText, WRAPPER_ATTRS, WRAPPERS, withSuggestions, docToDisk, docFromDisk;
+var utf84, sha256Of, MARK_ORDER2, TEXT_COLORS, textColorOf, SUGGEST_ID, sameProposal, isAtom, TEXT_TYPES, CONTAINER_TYPES, isText, isContainer, BLOCKS, WORDS, wordsOf, follows, escapeAttr, escapeText, WRAPPER_ATTRS, WRAPPERS, withSuggestions, docToDisk, docFromDisk;
 var init_model2 = __esm({
   "packages/docs-core/src/model.ts"() {
     "use strict";
     init_src8();
-    utf83 = new TextEncoder();
-    sha256Of = (text) => sha256Hex2(utf83.encode(text));
+    utf84 = new TextEncoder();
+    sha256Of = (text) => sha256Hex2(utf84.encode(text));
     MARK_ORDER2 = ["bold", "italic", "strike", "code", "underline", "highlight", "link", "textColor", "fontSize", "fontFamily", "baseline"];
     TEXT_COLORS = { red: "8e2626", yellow: "734500", green: "006300", teal: "065f49", purple: "4a3aa7" };
     textColorOf = (value2) => {
@@ -55732,7 +55761,7 @@ function sampleError(code, message) {
   return { code, message };
 }
 function sampleLine(event) {
-  return utf84.encode(`${JSON.stringify(event)}
+  return utf85.encode(`${JSON.stringify(event)}
 `);
 }
 function base64Bytes(data2) {
@@ -55783,7 +55812,7 @@ function checkToolRequest(body) {
   for (let i = 0; i < body.results.length; i++) {
     const r = body.results[i];
     if (!isObject4(r) || typeof r.id !== "string" || typeof r.content !== "string") return sampleError("invalid_request", `results[${i}]: {id, content, isError?}.`);
-    if (utf84.encode(r.content).length > SAMPLE_MAX_TOOL_RESULT_BYTES) return sampleError("invalid_request", `results[${i}].content: at most ${SAMPLE_MAX_TOOL_RESULT_BYTES} bytes.`);
+    if (utf85.encode(r.content).length > SAMPLE_MAX_TOOL_RESULT_BYTES) return sampleError("invalid_request", `results[${i}].content: at most ${SAMPLE_MAX_TOOL_RESULT_BYTES} bytes.`);
     results.push({ id: r.id, content: r.content, ...r.isError === true ? { isError: true } : {} });
   }
   return { sample: body.sample, round: body.round, results };
@@ -55837,7 +55866,7 @@ async function* relaySample(service, request, signal, log) {
   }
   if (!signal.aborted) yield sampleLine({ t: "error", code: "upstream_error", message: "The model call ended without an answer." });
 }
-var SAMPLE_BODY_MAX, SAMPLE_STREAM_HEADERS, TIERS, MEDIA_TYPES2, EVENTS, WIRE_OPTIONS, isObject4, utf84;
+var SAMPLE_BODY_MAX, SAMPLE_STREAM_HEADERS, TIERS, MEDIA_TYPES2, EVENTS, WIRE_OPTIONS, isObject4, utf85;
 var init_sample_relay = __esm({
   "packages/server-sdk/src/frame/sample-relay.ts"() {
     "use strict";
@@ -55854,7 +55883,7 @@ var init_sample_relay = __esm({
     EVENTS = /* @__PURE__ */ new Set(["start", "wait", "ask", "delta", "tool", "done", "error"]);
     WIRE_OPTIONS = ["images", "cache", "format", "tools", "model", "effort", "fast"];
     isObject4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-    utf84 = new TextEncoder();
+    utf85 = new TextEncoder();
   }
 });
 

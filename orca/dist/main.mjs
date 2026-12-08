@@ -658,7 +658,7 @@ var COMMENTS_SCHEMA = {
   properties: {
     action: { type: "string", enum: COMMENTS_ACTIONS, description: "What to do: read, reply, resolve, reopen or wait." },
     url: { type: "string", description: "The artifact (open-artifacts://artifact/<id>). wait: optional." },
-    thread_id: { type: "string", description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), or a unique prefix of at least three characters.' },
+    thread_id: { type: "string", description: 'read / reply / resolve / reopen: the full thread ID (after ";thread=" in the message), a unique prefix of at least three characters, or a Request ID ("ask_\u2026") for reply.' },
     text: { type: "string", description: "reply: the answer." },
     resolve: { type: "boolean", description: "reply: resolve the thread too." },
     all: { type: "boolean", description: "read: resolved threads too." },
@@ -688,7 +688,7 @@ var TOOL_DESCRIPTIONS = {
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
   ].join("\n"),
   ArtifactData: 'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
-  ArtifactComments: `Comments the person leaves on their artifact's page, kept in the artifact's own folder on this computer (no outside service). read lists the threads; reply answers one (thread_id is after ";thread=" in the message), with resolve: true when it is done; resolve and reopen change a thread's state. A thread sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
+  ArtifactComments: `Comments and Ask-pane requests the person leaves on their artifact's page, kept on this computer (no outside service). read lists the threads; reply answers one (thread_id is after ";thread=" in the message, or a Request ID "ask_\u2026" from the Ask pane), with resolve: true when a comment thread is done; resolve and reopen change a thread's state. A thread or request sent to you is the person asking for your answer in it, so replying there is what they asked for. Answer only threads or requests sent to you, in one or two lines. wait blocks until the next message for this session: use it only when nothing else can wake you.`
 };
 var TOOL_ANNOTATIONS = {
   Artifact: { title: "Artifact", openWorldHint: false },
@@ -1021,7 +1021,7 @@ var COMMENTS_WAIT_TOOL = `- when you wait for them: \`ArtifactComments {action: 
 var COMMENTS_HANDLE = `To handle them: read the threads with \`ArtifactComments {action: "read", url}\`, read the artifact's files again (the
 person may have edited them in the page), make the change, then answer each thread with
 \`ArtifactComments {action: "reply", url, thread_id, text, resolve: true}\` in one or two lines on what you changed, or
-why you did not. In the conversation, say only that you answered in the threads. Answer only threads sent to you. A Docs follow-up submitted with "Send to {{agent}}" checked comes back in the same thread.
+why you did not. For an \`[Artifact edit request sent to agent]\` message from the Ask pane (\`Request: ask_\u2026\`), pass its \`ask_\u2026\` ID as \`thread_id\` to send your reply back to the Ask pane (or answer in your final response when your app's \`Stop\` hook is installed). In the conversation, say only that you answered in the threads when you replied to comment threads. Answer only threads or requests sent to you. A Docs follow-up submitted with "Send to {{agent}}" checked comes back in the same thread.
 Use the full thread ID from the message or a unique prefix of at least three characters.
 When a request points at the page ("this one", "make it bigger") and the thread's \`anchor\` does not settle what,
 \`Artifact {action: "call", url, name: "context"}\` tells you what the person has selected and where they are looking.
@@ -1273,6 +1273,9 @@ function renderedSkillFile(skill) {
   });
 }
 
+// packages/protocol/src/mcp-events.ts
+var utf83 = new TextEncoder();
+
 // packages/protocol/src/page-capabilities.ts
 var FRAME_BACKED_CAPABILITIES = Object.freeze(["db", "artifact", "assets", "downloads", "comments", "user", "room", "permissions", "network", "sample", "mcp"]);
 var FRAME_STUBBED_CAPABILITIES = Object.freeze({
@@ -1430,9 +1433,9 @@ var PendingCalls = class {
 };
 
 // packages/harness-kit/src/legacy.ts
-import { lstatSync, readdirSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 var ENV_PREFIX = "OPEN_ARTIFACTS_";
 var LEGACY_ENV_PREFIX = "OPEN_ARTIFACT_";
 var DEFAULT_HOME = "~/.agents/open-artifacts";
@@ -1475,6 +1478,9 @@ function expandUserHome(path, userHome = homedir()) {
   return path;
 }
 var resolved = /* @__PURE__ */ new Map();
+var RENAME_RETRY_DELAY_MS = 20;
+var RENAME_RETRIES = 50;
+var RENAME_CONTENTION_ERRORS = /* @__PURE__ */ new Set(["EBUSY", "EEXIST", "ENOENT", "ENOTEMPTY"]);
 function samePath(a, b) {
   const left = resolve(a);
   const right = resolve(b);
@@ -1482,17 +1488,20 @@ function samePath(a, b) {
 }
 function lstatOrNull(path) {
   try {
-    return lstatSync(path);
+    return lstatSync(path, { bigint: true });
+  } catch {
+    return null;
+  }
+}
+function statOrNull(path) {
+  try {
+    return statSync(path, { bigint: true });
   } catch {
     return null;
   }
 }
 function isDirectory(path) {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+  return statOrNull(path)?.isDirectory() ?? false;
 }
 function realOrNull(path) {
   try {
@@ -1505,13 +1514,31 @@ function errorText(error) {
   return error?.code ?? error?.message ?? String(error);
 }
 function linkFolder(target, at) {
-  symlinkSync(target, at, process.platform === "win32" ? "junction" : "dir");
-}
-function moveHome(legacy, target) {
+  if (process.platform !== "win32") {
+    symlinkSync(target, at, "dir");
+    return;
+  }
+  const staging = mkdtempSync(join(dirname(at), ".open-artifact-move-"));
   try {
+    const junction = join(staging, "link");
+    symlinkSync(target, junction, "junction");
+    renameSync(junction, at);
+  } finally {
+    try {
+      rmSync(staging, { recursive: true, force: true });
+    } catch {
+    }
+  }
+}
+function moveHome(legacy, target, copyLink) {
+  try {
+    if (copyLink) {
+      linkFolder(readlinkSync(legacy), target);
+      return null;
+    }
     renameSync(legacy, target);
   } catch (error) {
-    return { error: errorText(error), movedBack: true };
+    return { error: errorText(error), stage: "move" };
   }
   try {
     linkFolder(target, legacy);
@@ -1528,9 +1555,9 @@ function moveHome(legacy, target) {
     }
     try {
       renameSync(target, legacy);
-      return { error: errorText(first), movedBack: true };
+      return { error: errorText(first), stage: "rolled-back" };
     } catch {
-      return { error: errorText(first), movedBack: false };
+      return { error: errorText(first), stage: "rollback-failed" };
     }
   }
 }
@@ -1544,15 +1571,16 @@ function explicitHome(given, userHome) {
   if (samePath(path, base.defaultPath) || samePath(path, base.legacyPath)) return null;
   return { path, choice: "explicit", ...base };
 }
-function decide(userHome, migrate) {
+function decide(userHome, migrate, retriesLeft = RENAME_RETRIES) {
   const base = defaults(userHome);
   const { defaultPath, legacyPath: legacyPath2 } = base;
-  const defaultIsFolder = isDirectory(defaultPath);
+  const current = statOrNull(defaultPath);
   const old = lstatOrNull(legacyPath2);
   const oldIsFolder = !!old && old.isDirectory() && !old.isSymbolicLink();
   const oldLeadsToFolder = !!old && old.isSymbolicLink() && isDirectory(legacyPath2);
-  if (defaultIsFolder) {
+  if (current?.isDirectory()) {
     if (oldIsFolder) {
+      if (old.ino !== 0n && old.dev === current.dev && old.ino === current.ino) return { path: defaultPath, choice: "new", ...base };
       const realDefault = realOrNull(defaultPath);
       if (realDefault && realDefault === realOrNull(legacyPath2)) return { path: defaultPath, choice: "new", ...base };
       return {
@@ -1567,17 +1595,23 @@ function decide(userHome, migrate) {
   }
   if (!oldIsFolder && !oldLeadsToFolder) return { path: defaultPath, choice: "new", ...base };
   if (!migrate) return { path: legacyPath2, choice: "move-failed", ...base, note: `Using the home ${legacyPath2} (the home before 0.23).` };
-  const failed = moveHome(legacyPath2, defaultPath);
+  const copyLink = oldLeadsToFolder && process.platform !== "win32";
+  const failed = moveHome(legacyPath2, defaultPath, copyLink);
   if (!failed) {
-    return { path: defaultPath, choice: "moved", ...base, note: `Moved the home ${legacyPath2} to ${defaultPath}; ${legacyPath2} now links to it.` };
+    const note = copyLink ? `The home ${defaultPath} now links to the same folder as ${legacyPath2}.` : `Moved the home ${legacyPath2} to ${defaultPath}; ${legacyPath2} now links to it.`;
+    return { path: defaultPath, choice: "moved", ...base, note };
   }
-  if (!failed.movedBack) {
+  if (failed.stage === "rollback-failed") {
     return {
       path: defaultPath,
       choice: "moved",
       ...base,
       note: `Moved the home ${legacyPath2} to ${defaultPath}, but could not leave a link at ${legacyPath2} (${failed.error}): versions before 0.23 use ${legacyPath2}.`
     };
+  }
+  if (failed.stage === "move" && retriesLeft > 0 && RENAME_CONTENTION_ERRORS.has(failed.error)) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_RETRY_DELAY_MS);
+    return decide(userHome, true, retriesLeft - 1);
   }
   if (isDirectory(defaultPath)) return decide(userHome, false);
   return {
@@ -2400,7 +2434,7 @@ import { join as join4, resolve as resolve3 } from "node:path";
 // packages/harness-kit/package.json
 var package_default = {
   name: "@openartifactsai/harness-kit",
-  version: "0.25.2",
+  version: "0.26.0",
   private: true,
   type: "module",
   description: "The SDK an agent app uses to integrate Open Artifacts: find or start the local daemon, hold a Harness API connection that reconnects, register the tools, take comment wakes and page opens, and follow the artifacts its sessions make.",
@@ -2411,7 +2445,7 @@ var package_default = {
     "./legacy": "./src/legacy.ts"
   },
   dependencies: {
-    "@openartifactsai/protocol": "0.25.2"
+    "@openartifactsai/protocol": "0.26.0"
   },
   sideEffects: false,
   engines: {
@@ -3155,7 +3189,7 @@ function names(platform) {
   return ["orca"];
 }
 function cliCandidates({ setting = "", env = process.env, platform = process.platform, execPath = process.execPath, resourcesPath = process.resourcesPath, home = homedir2() } = {}) {
-  const { delimiter, dirname, join: join5 } = platform === "win32" ? win32 : posix;
+  const { delimiter, dirname: dirname2, join: join5 } = platform === "win32" ? win32 : posix;
   const list = [];
   const add = (path) => {
     if (path && !list.includes(path)) list.push(path);
@@ -3173,7 +3207,7 @@ function cliCandidates({ setting = "", env = process.env, platform = process.pla
     const local = env.LOCALAPPDATA;
     if (local) add(join5(local, "Programs", "Orca", "resources", "bin", "orca.exe"));
   } else {
-    if (execPath) add(join5(dirname(execPath), "resources", "bin", "orca"));
+    if (execPath) add(join5(dirname2(execPath), "resources", "bin", "orca"));
     add("/usr/local/bin/orca");
     add(join5(home, ".local", "bin", "orca"));
   }
@@ -3707,13 +3741,29 @@ function createWorker(orca, deps) {
     };
   }
   async function focusedWorkspace() {
+    let context;
     try {
-      const context = await call("workspace.readContext", {});
-      if (!context) return null;
-      return (context.workspaceId && workspaces.get(context.workspaceId)) ?? [...workspaces.values()].find((row) => row.name === context.displayName && (row.branch ?? "") === (context.branch ?? "")) ?? null;
+      context = await call("workspace.readContext", {});
     } catch {
       return null;
     }
+    if (!context) return null;
+    const id = typeof context.workspaceId === "string" && context.workspaceId ? context.workspaceId : null;
+    if (!id) return [...workspaces.values()].find((row2) => row2.name === context.displayName && (row2.branch ?? "") === (context.branch ?? "")) ?? null;
+    const known = workspaces.get(id);
+    if (known) return known;
+    let answer;
+    try {
+      answer = await call("workspace.list", {});
+    } catch (error) {
+      log(`workspace.list: ${message(error)}`);
+      return null;
+    }
+    const rows = Array.isArray(answer?.workspaces) ? answer.workspaces : [];
+    const row = rows.find((candidate) => candidate?.id === id);
+    if (row) return row;
+    if (answer?.truncated === true) return null;
+    return { id, name: typeof context.displayName === "string" && context.displayName ? context.displayName : null, path: null, elsewhere: true };
   }
   async function list(input) {
     if (!workspaces.size) {
@@ -3725,7 +3775,7 @@ function createWorker(orca, deps) {
     }
     const workspace = input?.workspaceId && workspaces.get(input.workspaceId) || await focusedWorkspace();
     const state = await deps.readDaemon(home).catch(() => null);
-    const where = workspaceHost(workspace);
+    const where = workspace?.elsewhere ? "runtime" : workspaceHost(workspace);
     if (where && where !== "local") return { daemon: !!state, workspace: { id: workspace.id, name: workspace.name, path: workspace.path }, remote: { kind: where }, artifacts: [] };
     if (!state) return { daemon: false, workspace: null, artifacts: [] };
     let artifacts = [];
