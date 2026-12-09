@@ -515,9 +515,11 @@ var LIBRARY_ROUTES = {
   typesRestart: "types.restart",
   /**
    * `POST` a zip (`Content-Type: application/zip`, `?folder=` optional): an artifact archive made into a local artifact,
-   * opened only by a type of the uid its `.artifact.json` names (`type_missing` otherwise). Or JSON `{ url, folder? }`:
-   * a local copy of an artifact shared to the web, from its copy link (`parseWebShareCopyLink`), or of a design canvas
-   * shared on claude.ai, from its link (`https://claude.ai/artifact/<id>`), downloaded, checked and added the same way.
+   * opened only by a type of the uid its `.artifact.json` names (`type_missing` otherwise), or a Motion film's source
+   * ZIP made into a `motion` artifact (the answer's `notes` name the files of it a film does not keep). Or JSON
+   * `{ url, folder? }`: a local copy of an artifact shared to the web, from its copy link (`parseWebShareCopyLink`), or
+   * of a design canvas, a slide deck, a design system or a page shared on claude.ai, from its link
+   * (`https://claude.ai/artifact/<id>`), downloaded, checked and added the same way.
    * From the CLI or the home page, never from a page.
    */
   import: "artifacts.import",
@@ -728,7 +730,7 @@ var ARTIFACT_SCHEMA = {
     },
     source: {
       type: "string",
-      description: "import: the copy link of an artifact shared to the web (https://<host>/a/<id>/copy), or its share page link (https://<host>/a/<id>); or the link of a design canvas shared on claude.ai (https://claude.ai/artifact/<id>)."
+      description: "import: the copy link of an artifact shared to the web (https://<host>/a/<id>/copy), or its share page link (https://<host>/a/<id>); or the link of a design canvas, a slide deck, a design system or a page shared on claude.ai (https://claude.ai/artifact/<id>)."
     },
     url: { type: "string", description: "An artifact: open-artifacts://artifact/<id>, as publish returned it." },
     files: {
@@ -753,7 +755,7 @@ var ARTIFACT_SCHEMA = {
       description: "publish without url: after_first_write (the default) opens the page in your app once your first write lands; now opens it at once; never leaves it closed. import: now (the default) opens the copy once it is made; never leaves it closed. Where your app cannot show pages by itself the result says so: open view_url in your app's built-in browser, if you have one."
     },
     related: { type: "boolean", description: "quickstart: list existing artifacts the recommended type can build on, such as design systems (default true)." },
-    path: { type: "string", description: "read: one file or folder under the root (omitted: the record and the file list)." },
+    path: { type: "string", description: "read: one file or folder under the root (omitted: the record and the file list). With type_url: one of the type's reference files (reference/<file>)." },
     paths: { type: "array", items: { type: "string" }, description: "read: several files under the root at once." },
     name: { type: "string", description: "call: the action's name (check, upload, ...; read with url lists them)." },
     args: { type: "object", additionalProperties: true, description: "call: the action's arguments. upload: {file: absolute path, name?, group?}." },
@@ -828,11 +830,11 @@ var TOOL_DESCRIPTIONS = {
     "- quickstart {intent, type?}: call first for a new artifact; recommends a type (or takes the one given) and returns the call that creates it, the steps for this app and similar artifacts that already exist.",
     '- list {scope: "mine" | "all" | "types", type?, query?}: find existing artifacts, or the installed types.',
     "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own. A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.",
-    "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating.",
+    "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
     `- open {url, panel?}: show it to the person in the computer's browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.`,
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     "- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.",
-    "- import {source}: make a local copy of an artifact shared to the web, from its copy link (https://\u2026/a/<id>/copy) or its page link, or of a design canvas shared on claude.ai (https://claude.ai/artifact/<id>), as a design.",
+    "- import {source}: make a local copy of an artifact shared to the web, from its copy link (https://\u2026/a/<id>/copy) or its page link, or of a design canvas, a slide deck, a design system or a page shared on claude.ai (https://claude.ai/artifact/<id>), as an artifact of that type (design, slides, design-system or page).",
     "- share {url}: whether it is shared on the local network, and its links. Only the person changes that, in the page's Share panel.",
     "- delete {url}: forget an artifact; its folder stays. Only when the person asks."
   ].join("\n"),
@@ -910,7 +912,7 @@ Decide where your output will live before you make anything.
 var MAKING_ARTIFACTS = `<making_artifacts>
 - Continuing earlier work: find the artifact with Artifact {action: "list"} and change that one. Do not make a second artifact for a new version.
 - A new artifact: call Artifact {action: "quickstart", intent} once, before reading a type's skill or writing any file, unless you already hold the type's type_url. Then create it with the create call that quickstart returns.
-- A copy link (https://\u2026/a/<id>/copy) is an artifact someone shared to the web: Artifact {action: "import", source: "<the link>"} makes a local copy of it. A design canvas shared on claude.ai (https://claude.ai/artifact/<id>) is copied the same way, as a design.
+- A copy link (https://\u2026/a/<id>/copy) is an artifact someone shared to the web: Artifact {action: "import", source: "<the link>"} makes a local copy of it. A design canvas, a slide deck, a design system or a page shared on claude.ai (https://claude.ai/artifact/<id>) is copied the same way, as an artifact of that type; another kind is refused, its fix saying how to bring it over.
 - Create the artifact once you have the material: its folder starts empty. By default (open: "after_first_write"), the page opens for the person after your first write and shows the rest as it lands, when your app shows pages by itself; open: "never" keeps it closed.
 - The create result carries the type's instructions. Read them before writing and follow them: they are the type's own guide to its files.
 - Write the files into root with your own file tools. Then, when the type has a check (the create result's next names it), run it (Artifact {action: "call", url, name: "check"}) and fix what it reports; a type without one, such as page, says how to look at the result instead.
