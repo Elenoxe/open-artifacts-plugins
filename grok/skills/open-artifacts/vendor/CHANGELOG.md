@@ -8,6 +8,67 @@ the entries before 0.23.0 keep those names. Since 0.9.0 they all share one versi
 Each entry is written from the commits since the previous tag (`node scripts/changelog.mjs` lists them); see
 [Releasing](README.md#releasing).
 
+## [0.28.4] - 2026-12-15
+
+You can resize the Ask pane and send images alongside your message from the local Shell.
+
+### Added
+
+- Drag the Ask pane's edge or use the arrow keys to resize it. The Shell remembers the width across artifacts. [#160](https://github.com/openartifactsai/open-artifacts/issues/160)
+- Paste, drop or choose up to four PNG, JPEG, GIF or WebP images per message, up to 20 MB each.
+- The Shell, library and settings now support Brazilian Portuguese. Thanks to @gustavo-sacchi for [#161](https://github.com/openartifactsai/open-artifacts/pull/161).
+
+### Changed
+
+- Large pages in Design respond faster.
+
+### Fixed
+
+- The Ask pane now finds the owning session even when the artifact finishes loading after the Shell starts.
+- This release includes the Windows Codex hook launcher fix from the npm-only 0.28.3 release.
+
+### Integrators
+
+- With `wake.request.attachments`, each entry in `source.requests[]` can carry an `attachments` list with image names, types and local paths. The agent also receives the paths in the message text.
+
+## [0.28.3] - 2026-12-15
+
+Codex hooks on Windows can now find their launcher from any working directory.
+
+### Fixed
+
+- The three Codex hooks resolve the launcher from the plugin directory in PowerShell and cmd.exe. [#159](https://github.com/openartifactsai/open-artifacts/issues/159)
+- Chrome relaunch tests retry temporary profile removal when a late file write leaves the directory nonempty.
+
+## [0.28.2] - 2026-12-14
+
+Large Design canvases stay responsive while loading, and trackpad pinches keep zooming the active view.
+
+### Changed
+
+- **Design** loads visible and selected artboards first and shows previews of the others. Click an artboard to move it to the front of the loading queue.
+
+### Fixed
+
+- **Design, Whiteboard, Slides, Sheets, Docs and Motion** now handle trackpad pinches over floating controls and comment marks. The title bar stays fixed, and pinching over film annotations in Motion leaves the timeline zoom unchanged.
+
+## [0.28.1] - 2026-12-14
+
+Recover unsaved Docs text and keep comment marks where they were drawn.
+
+### Changed
+
+- **Motion** opens comment mode from the **Comments** button or the `C` shortcut.
+
+### Fixed
+
+- If a collaborator deletes a passage while you're typing in it, **Docs** keeps any unsaved text at the top of the page. Use **Copy** to recover it (#158).
+- New comment marks stay where they were drawn when you drag the pin. In **Motion**, a comment pinned to a moment closes when the playhead leaves it.
+
+### Integrators
+
+- A marked comment's wake payload can include `annotation.anchor`, the original spot where the marks were drawn. See [Comment numbers and marks](docs/integrating/wake.md#comment-numbers-and-marks-n-annotation-and-picture).
+
 ## [0.28.0] - 2026-12-14
 
 Draw marks on comments, file artifacts with your agent, and build multi-screen prototypes with shared state.
@@ -1301,6 +1362,10 @@ One version for every package, with Docs and Sheets in every plugin.
 - Plugins for Claude Code, Codex, Cursor, Copilot, ChatGPT and DeepSeek Harness.
 - English and Chinese READMEs, under Apache-2.0.
 
+[0.28.4]: https://github.com/openartifactsai/open-artifacts/compare/v0.28.2...v0.28.4
+[0.28.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.28.2...1b5e3916
+[0.28.2]: https://github.com/openartifactsai/open-artifacts/compare/v0.28.1...v0.28.2
+[0.28.1]: https://github.com/openartifactsai/open-artifacts/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/openartifactsai/open-artifacts/compare/v0.26.3...v0.27.0
 [0.26.3]: https://github.com/openartifactsai/open-artifacts/compare/v0.26.2...v0.26.3

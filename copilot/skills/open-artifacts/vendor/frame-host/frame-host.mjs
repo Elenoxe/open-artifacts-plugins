@@ -467,6 +467,12 @@ var LIBRARY_ROUTES = {
   folderShare: "folder.share",
   delete: "artifacts.delete",
   ask: "artifacts.ask",
+  /**
+   * `POST ?id=&name=`, the bytes of an image (`Content-Type: application/octet-stream`): kept for a message of the Ask
+   * pane, answered as {@link AskAttachmentResult}. From this daemon's own Shell only (or the CLI's token), never from
+   * inside an agent's session. See `ask-attachments.ts`.
+   */
+  attach: "artifacts.attach",
   adopt: "artifacts.adopt",
   tools: "tools",
   /**
@@ -599,7 +605,7 @@ var MOVE_REFUSAL_ERRORS = {
 };
 
 // packages/protocol/src/harness.ts
-var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks"]);
+var HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments"]);
 var RECENT_SESSION_WINDOW_MS = 24 * 60 * 6e4;
 
 // packages/protocol/src/type-server.ts
@@ -687,6 +693,8 @@ var ANNOTATION_LIMITS = Object.freeze({
   targetLabel: 80,
   spaceKind: 32,
   spaceUnit: 32,
+  /** Characters of `anchor` (a longer one is not kept). */
+  anchor: 1024,
   /** The picture file, bytes. */
   pictureBytes: 2 * 1024 * 1024,
   /** The thumbnail file, bytes. */
@@ -841,6 +849,8 @@ function readBody(value) {
   if (!Array.isArray(value.marks) || value.marks.length > ANNOTATION_LIMITS.marks) refuse(`marks is a list of at most ${ANNOTATION_LIMITS.marks}.`);
   const marks = value.marks.map((m, i) => readMark(m, i, targets?.length ?? 0));
   const body = { version: 1, space, frame, marks, ...targets?.length ? { targets } : {} };
+  const anchor = optionalStr(value.anchor, "anchor", ANNOTATION_LIMITS.anchor);
+  if (anchor !== void 0) body.anchor = anchor;
   const version = optionalStr(value.artifactVersion, "artifactVersion", VERSION_MAX);
   if (version !== void 0) body.artifactVersion = version;
   const bytes = utf8Length(JSON.stringify(body));

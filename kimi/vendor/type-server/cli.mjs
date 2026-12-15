@@ -497,6 +497,12 @@ var init_library = __esm({
       folderShare: "folder.share",
       delete: "artifacts.delete",
       ask: "artifacts.ask",
+      /**
+       * `POST ?id=&name=`, the bytes of an image (`Content-Type: application/octet-stream`): kept for a message of the Ask
+       * pane, answered as {@link AskAttachmentResult}. From this daemon's own Shell only (or the CLI's token), never from
+       * inside an agent's session. See `ask-attachments.ts`.
+       */
+      attach: "artifacts.attach",
       adopt: "artifacts.adopt",
       tools: "tools",
       /**
@@ -650,7 +656,7 @@ var HARNESS_FEATURES, RECENT_SESSION_WINDOW_MS;
 var init_harness = __esm({
   "packages/protocol/src/harness.ts"() {
     "use strict";
-    HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks"]);
+    HARNESS_FEATURES = Object.freeze(["hello.profile", "embed.origins", "shell.command", "shell.event", "view.context", "wake.from", "wake.drafted", "wake.session", "skill.get", "commands.list", "session.may", "tools.actions", "quickstart.steps", "types.remote", "hello.runtime", "runtime.update", "types.source", "view.open", "inbox.return", "wake.request.parts", "sample.create", "mcp.proxy", "wake.held", "session.start", "session.models", "wake.comment.marks", "wake.request.attachments"]);
     RECENT_SESSION_WINDOW_MS = 24 * 60 * 6e4;
   }
 });
@@ -840,6 +846,8 @@ function readBody(value3) {
   if (!Array.isArray(value3.marks) || value3.marks.length > ANNOTATION_LIMITS.marks) refuse(`marks is a list of at most ${ANNOTATION_LIMITS.marks}.`);
   const marks = value3.marks.map((m, i) => readMark(m, i, targets?.length ?? 0));
   const body = { version: 1, space, frame, marks, ...targets?.length ? { targets } : {} };
+  const anchor = optionalStr(value3.anchor, "anchor", ANNOTATION_LIMITS.anchor);
+  if (anchor !== void 0) body.anchor = anchor;
   const version2 = optionalStr(value3.artifactVersion, "artifactVersion", VERSION_MAX);
   if (version2 !== void 0) body.artifactVersion = version2;
   const bytes = utf8Length(JSON.stringify(body));
@@ -1098,6 +1106,8 @@ var init_annotation = __esm({
       targetLabel: 80,
       spaceKind: 32,
       spaceUnit: 32,
+      /** Characters of `anchor` (a longer one is not kept). */
+      anchor: 1024,
       /** The picture file, bytes. */
       pictureBytes: 2 * 1024 * 1024,
       /** The thumbnail file, bytes. */
@@ -1142,6 +1152,14 @@ var init_annotation = __esm({
     });
     point = (x, y) => `(${n(x)},${n(y)})`;
     unitWord = (unit) => unit === "px" ? "pixels" : oneLine(unit, ANNOTATION_LIMITS.spaceUnit);
+  }
+});
+
+// packages/protocol/src/ask-attachments.ts
+var init_ask_attachments = __esm({
+  "packages/protocol/src/ask-attachments.ts"() {
+    "use strict";
+    init_errors();
   }
 });
 
@@ -1250,6 +1268,7 @@ var init_wake = __esm({
   "packages/protocol/src/wake.ts"() {
     "use strict";
     init_annotation();
+    init_ask_attachments();
     init_refs();
     COMMENT_HEADER = "[Artifact comment sent to agent]";
     REQUEST_HEADER = "[Artifact edit request sent to agent]";
@@ -2200,6 +2219,7 @@ var init_src = __esm({
     init_type_server();
     init_wake();
     init_annotation();
+    init_ask_attachments();
     init_link();
     init_share();
     init_sites();
